@@ -209,7 +209,7 @@ license = "MIT OR Apache-2.0"
 
 	r := &CargoCacheResolver{SrcRoot: srcRoot}
 	spdx, source := r.Resolve("serde", "1.0.190")
-	require.Equal(t, "MIT", spdx, "first identifier of SPDX expression wins")
+	require.Equal(t, "MIT OR Apache-2.0", spdx)
 	require.Contains(t, source, "Cargo.toml")
 }
 

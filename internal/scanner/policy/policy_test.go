@@ -299,6 +299,37 @@ func TestApplyDenyTrumpsWarnAcrossMultipleLicenses(t *testing.T) {
 	require.Contains(t, r.Dependencies[0].Reason, "GPL-3.0")
 }
 
+func TestApplySPDXAndRequiresEveryLicense(t *testing.T) {
+	dep := depWith("dual", "MIT")
+	dep.LicenseExpression = "MIT AND GPL-3.0"
+	dep.Licenses = scanner.NewLicenses(dep.LicenseExpression, "")
+	r := resultWithDeps(dep)
+	Default().Apply(r)
+
+	require.Equal(t, VerdictDeny, r.Dependencies[0].Verdict)
+	require.Contains(t, r.Dependencies[0].Reason, "GPL-3.0")
+}
+
+func TestApplySPDXOrAcceptsAllowedAlternative(t *testing.T) {
+	dep := depWith("dual", "MIT")
+	dep.LicenseExpression = "MIT OR GPL-3.0"
+	dep.Licenses = scanner.NewLicenses(dep.LicenseExpression, "")
+	r := resultWithDeps(dep)
+	Default().Apply(r)
+
+	require.Equal(t, VerdictAllow, r.Dependencies[0].Verdict)
+}
+
+func TestApplySPDXNestedExpression(t *testing.T) {
+	dep := depWith("nested", "MIT")
+	dep.LicenseExpression = "(MIT OR GPL-3.0) AND LGPL-3.0"
+	dep.Licenses = scanner.NewLicenses(dep.LicenseExpression, "")
+	r := resultWithDeps(dep)
+	Default().Apply(r)
+
+	require.Equal(t, VerdictWarn, r.Dependencies[0].Verdict)
+}
+
 func TestApplyMatchingIsCaseInsensitive(t *testing.T) {
 	p := &Policy{Deny: []string{"agpl-3.0"}}      // lower-case in policy
 	r := resultWithDeps(depWith("x", "AGPL-3.0")) // upper-case on dep

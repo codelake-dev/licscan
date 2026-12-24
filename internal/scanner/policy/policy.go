@@ -213,8 +213,34 @@ func (p *Policy) Apply(result *scanner.Result) {
 			dep.Reason = reason
 			continue
 		}
-		dep.Verdict, dep.Reason = classify(dep.Licenses, denySet, warnSet)
+		dep.Verdict, dep.Reason = classifyDependency(*dep, denySet, warnSet)
 	}
+}
+
+func classifyDependency(dep scanner.Dependency, denySet, warnSet map[string]bool) (string, string) {
+	if dep.LicenseExpression != "" {
+		rank, license, ok := scanner.EvaluateLicenseExpression(dep.LicenseExpression, func(license string) int {
+			key := normaliseLicenseKey(license)
+			if denySet[key] {
+				return 2
+			}
+			if warnSet[key] {
+				return 1
+			}
+			return 0
+		})
+		if ok {
+			switch rank {
+			case 2:
+				return VerdictDeny, fmt.Sprintf("license %s is required by expression %q and is in the policy deny list", license, dep.LicenseExpression)
+			case 1:
+				return VerdictWarn, fmt.Sprintf("license %s is required by expression %q and is in the policy warn list", license, dep.LicenseExpression)
+			default:
+				return VerdictAllow, ""
+			}
+		}
+	}
+	return classify(dep.Licenses, denySet, warnSet)
 }
 
 // classify is the per-dep license-set decision (allow / warn / deny).
@@ -286,5 +312,12 @@ func buildLicenseSet(ids []string) map[string]bool {
 }
 
 func normaliseLicenseKey(s string) string {
-	return strings.ToLower(strings.TrimSpace(s))
+	key := strings.ToLower(strings.TrimSpace(s))
+	if idx := strings.Index(key, " with "); idx >= 0 {
+		key = key[:idx]
+	}
+	if strings.HasSuffix(key, "+") {
+		key = strings.TrimSuffix(key, "+") + "-or-later"
+	}
+	return key
 }

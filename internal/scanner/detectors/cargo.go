@@ -141,7 +141,8 @@ func cargoDepsFromLock(lock cargoLock, directNames map[string]bool, resolver Car
 			dep.Notes = append(dep.Notes,
 				"license not found in local cargo cache — run `cargo fetch` first")
 		} else {
-			dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+			dep.Licenses = scanner.NewLicenses(spdx, source)
+			dep.LicenseExpression = spdx
 		}
 		deps = append(deps, dep)
 	}
@@ -168,7 +169,8 @@ func newCargoDependency(name, version string, direct bool, resolver CargoResolve
 		dep.Notes = append(dep.Notes,
 			"license could not be resolved — run `cargo fetch` to populate the local cache")
 	} else {
-		dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+		dep.Licenses = scanner.NewLicenses(spdx, source)
+		dep.LicenseExpression = spdx
 	}
 	return dep
 }

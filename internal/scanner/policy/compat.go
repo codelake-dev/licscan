@@ -159,6 +159,21 @@ func CheckCompatibility(result *scanner.Result, projectLicense string) {
 		if dep.Verdict == VerdictExempt {
 			continue
 		}
+		if dep.LicenseExpression != "" {
+			rank, license, ok := scanner.EvaluateLicenseExpression(dep.LicenseExpression, func(license string) int {
+				if incompat[normaliseLicenseKey(license)] {
+					return 1
+				}
+				return 0
+			})
+			if ok {
+				if rank == 1 {
+					dep.Verdict = VerdictIncompat
+					dep.Reason = fmt.Sprintf("license %s is required by expression %q and is incompatible with project license %s", license, dep.LicenseExpression, projectLicense)
+				}
+				continue
+			}
+		}
 		for _, lic := range dep.Licenses {
 			depKey := normaliseLicenseKey(lic.SPDX)
 			if incompat[depKey] {

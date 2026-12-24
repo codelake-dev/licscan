@@ -269,7 +269,8 @@ func newPipDependency(name, version string, direct bool, manifest string, resolv
 		dep.Notes = append(dep.Notes,
 			"license could not be resolved from site-packages — install the project first (pip / poetry / pipenv)")
 	} else {
-		dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+		dep.Licenses = scanner.NewLicenses(spdx, source)
+		dep.LicenseExpression = spdx
 	}
 	return dep
 }

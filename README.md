@@ -35,12 +35,12 @@ It is built for engineering teams who want license compliance to be a determinis
 | Ecosystem | Manifest |
 |---|---|
 | PHP | `composer.json`, `composer.lock` |
-| Node.js | `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml` |
+| Node.js | `package.json`, `package-lock.json` |
 | Python | `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `pyproject.toml` |
-| Go | `go.mod`, `go.sum` |
-| Ruby | `Gemfile`, `Gemfile.lock` |
+| Go | `go.mod` |
+| Ruby | `Gemfile.lock` |
 | Rust | `Cargo.toml`, `Cargo.lock` |
-| Java | `pom.xml`, `build.gradle`, `build.gradle.kts` |
+| Java | `pom.xml` |
 
 ### Risk classification
 
@@ -50,6 +50,8 @@ It is built for engineering teams who want license compliance to be a determinis
 | ⚠️ | Weak Copyleft | LGPL-2.1, LGPL-3.0, MPL-2.0 |
 | 🔴 | Strong Copyleft | GPL-2.0, GPL-3.0 |
 | ❌ | Viral / Problematic | AGPL-3.0, SSPL, BSL-1.1, Commons-Clause |
+
+SPDX expressions are evaluated with their original `AND` / `OR` semantics: every term of an `AND` expression must satisfy the policy, while an `OR` expression is accepted when at least one alternative is allowed.
 
 ---
 

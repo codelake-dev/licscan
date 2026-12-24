@@ -2,6 +2,8 @@ package scanner
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -28,7 +30,7 @@ func TestScannerRunsAllDetectors(t *testing.T) {
 	a := stubDetector{name: "a", found: true, deps: []Dependency{{Name: "dep-a", Licenses: []License{NewLicense("MIT", "")}}}}
 	b := stubDetector{name: "b", found: true, deps: []Dependency{{Name: "dep-b", Licenses: []License{NewLicense("Apache-2.0", "")}}}}
 
-	result, err := New(a, b).Scan(".")
+	result, err := New(a, b).Scan(t.TempDir())
 	require.NoError(t, err)
 	require.Equal(t, []string{"a", "b"}, result.Detectors)
 	require.Len(t, result.Dependencies, 2)
@@ -39,7 +41,7 @@ func TestScannerSkipsDetectorsThatFindNothing(t *testing.T) {
 	a := stubDetector{name: "a", found: false}
 	b := stubDetector{name: "b", found: true, deps: []Dependency{{Name: "dep", Licenses: []License{NewLicense("MIT", "")}}}}
 
-	result, err := New(a, b).Scan(".")
+	result, err := New(a, b).Scan(t.TempDir())
 	require.NoError(t, err)
 	require.Equal(t, []string{"b"}, result.Detectors, "detector that found nothing must not be listed")
 	require.Len(t, result.Dependencies, 1)
@@ -49,7 +51,7 @@ func TestScannerAccumulatesErrorsWithoutAborting(t *testing.T) {
 	a := stubDetector{name: "a", err: errors.New("boom")}
 	b := stubDetector{name: "b", found: true, deps: []Dependency{{Name: "dep", Licenses: []License{NewLicense("MIT", "")}}}}
 
-	result, err := New(a, b).Scan(".")
+	result, err := New(a, b).Scan(t.TempDir())
 	require.NoError(t, err, "individual detector errors must not abort the scan")
 	require.Len(t, result.Errors, 1)
 	require.Contains(t, result.Errors[0], "a:")
@@ -70,6 +72,35 @@ func TestScannerRegisterAddsDetector(t *testing.T) {
 	require.Len(t, s.detectors, 0)
 	s.Register(stubDetector{name: "x"})
 	require.Len(t, s.detectors, 1)
+}
+
+func TestScannerRecursesIntoNestedProjects(t *testing.T) {
+	root := t.TempDir()
+	nested := filepath.Join(root, "services", "api")
+	require.NoError(t, os.MkdirAll(nested, 0o755))
+	detector := stubDetector{
+		name: "stub", found: true,
+		deps: []Dependency{{Name: "dep", Manifest: "go.mod", Licenses: []License{NewLicense("MIT", "")}}},
+	}
+
+	result, err := New(detector).Scan(root)
+	require.NoError(t, err)
+	require.Len(t, result.Dependencies, 3)
+	require.Equal(t, "go.mod", result.Dependencies[0].Manifest)
+	require.Equal(t, filepath.Join("services", "go.mod"), result.Dependencies[1].Manifest)
+	require.Equal(t, filepath.Join("services", "api", "go.mod"), result.Dependencies[2].Manifest)
+	require.Equal(t, []string{"stub"}, result.Detectors)
+}
+
+func TestScannerSkipsDependencyCaches(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "node_modules", "package"), 0o755))
+	detector := stubDetector{name: "stub", found: true}
+
+	result, err := New(detector).Scan(root)
+	require.NoError(t, err)
+	require.Len(t, result.Dependencies, 0)
+	require.Equal(t, []string{"stub"}, result.Detectors)
 }
 
 func TestScannerEmptyHasNoDeps(t *testing.T) {

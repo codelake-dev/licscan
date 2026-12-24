@@ -192,7 +192,7 @@ end
 
 	r := &BundlerOrGemHomeResolver{ProjectRoot: project}
 	spdx, _ := r.Resolve("rubygem", "1.0.0")
-	require.Equal(t, "MIT", spdx, "first license in array wins")
+	require.Equal(t, "MIT OR Apache-2.0", spdx, "gem license arrays are alternatives")
 }
 
 func TestBundlerResolverFallsBackToLicenseFile(t *testing.T) {
@@ -248,7 +248,7 @@ end`
 
 func TestExtractLicenseFromGemspecArray(t *testing.T) {
 	source := `  s.licenses = ["MIT", "Apache-2.0"]`
-	require.Equal(t, "MIT", extractLicenseFromGemspec([]byte(source)))
+	require.Equal(t, "MIT OR Apache-2.0", extractLicenseFromGemspec([]byte(source)))
 }
 
 func TestExtractLicenseFromGemspecSingleQuotes(t *testing.T) {

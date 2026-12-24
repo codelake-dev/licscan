@@ -75,6 +75,7 @@ var defaultDetectors = []scanner.Detector{
 	&detectors.Cargo{},
 	&detectors.Gem{},
 	&detectors.Pip{},
+	&detectors.Maven{},
 }
 
 func runScan(cmd *cobra.Command, path string, opts *scanOptions) error {
@@ -105,6 +106,12 @@ func runScan(cmd *cobra.Command, path string, opts *scanOptions) error {
 		return fmt.Errorf("render %s: %w", opts.format, err)
 	}
 
+	if opts.cra {
+		if err := emitCRAEvidence(cmd, result, pol, opts.output); err != nil {
+			return fmt.Errorf("cra: %w", err)
+		}
+	}
+
 	// CI mode: exit non-zero only when policy explicitly denies something.
 	// Exemptions in .licscan.yml allow teams to whitelist specific packages
 	// without weakening the global rules.
@@ -113,12 +120,6 @@ func runScan(cmd *cobra.Command, path string, opts *scanOptions) error {
 		counts := policy.CountByVerdict(result)
 		total := counts[policy.VerdictDeny] + counts[policy.VerdictIncompat]
 		return fmt.Errorf("policy violation: %d dependency/ies denied or incompatible", total)
-	}
-
-	if opts.cra {
-		if err := emitCRAEvidence(cmd, result, pol, opts.output); err != nil {
-			return fmt.Errorf("cra: %w", err)
-		}
 	}
 
 	return nil

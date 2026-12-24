@@ -193,7 +193,8 @@ func parsePackagesMap(packages map[string]lockfilePackage, directNames map[strin
 			dep.Notes = append(dep.Notes,
 				"license not declared in package-lock.json and not found in node_modules")
 		} else {
-			dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+			dep.Licenses = scanner.NewLicenses(spdx, source)
+			dep.LicenseExpression = spdx
 		}
 		deps = append(deps, dep)
 	}
@@ -234,9 +235,9 @@ func nameFromLockfileKey(key string) string {
 // extractLicenseFromRawMessage extracts an SPDX ID from a package.json
 // `license` / `licenses` value, supporting:
 //   - string:   "MIT"            → "MIT"
-//   - string:   "(MIT OR Apache-2.0)" → "MIT" (first identifier)
+//   - string:   "(MIT OR Apache-2.0)" → "(MIT OR Apache-2.0)"
 //   - object:   {"type":"MIT"}   → "MIT"
-//   - array:    [{"type":"MIT"}, {"type":"Apache-2.0"}] → "MIT" (first)
+//   - array:    [{"type":"MIT"}, {"type":"Apache-2.0"}] → "MIT" (legacy npm metadata)
 //   - "SEE LICENSE IN file"      → "" (caller must scan LICENSE file)
 //   - "UNLICENSED"               → "UNLICENSED" (no SPDX classification)
 func extractLicenseFromRawMessage(raw json.RawMessage) string {
@@ -278,12 +279,6 @@ func cleanLicenseString(s string) string {
 		// indirection — let resolver fall back to LICENSE file scan
 		return ""
 	}
-	// Take first identifier from SPDX expressions like "(MIT OR Apache-2.0)".
-	s = strings.TrimPrefix(s, "(")
-	s = strings.TrimSuffix(s, ")")
-	if idx := strings.IndexAny(s, " "); idx > 0 {
-		s = s[:idx]
-	}
 	return s
 }
 
@@ -307,7 +302,8 @@ func newNpmDependency(name, version string, direct bool, resolver NpmResolver) s
 		dep.Notes = append(dep.Notes,
 			"license could not be resolved from node_modules — run `npm install` first")
 	} else {
-		dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+		dep.Licenses = scanner.NewLicenses(spdx, source)
+		dep.LicenseExpression = spdx
 	}
 	return dep
 }

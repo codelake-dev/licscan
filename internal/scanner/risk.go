@@ -71,7 +71,14 @@ func ClassifyRisk(spdxID string) RiskLevel {
 	if spdxID == "" {
 		return RiskUnknown
 	}
-	if r, ok := riskMap[strings.ToLower(strings.TrimSpace(spdxID))]; ok {
+	key := strings.ToLower(strings.TrimSpace(spdxID))
+	if idx := strings.Index(key, " with "); idx >= 0 {
+		key = key[:idx]
+	}
+	if strings.HasSuffix(key, "+") {
+		key = strings.TrimSuffix(key, "+") + "-or-later"
+	}
+	if r, ok := riskMap[key]; ok {
 		return r
 	}
 	return RiskUnknown

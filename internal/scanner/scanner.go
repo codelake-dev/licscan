@@ -2,7 +2,10 @@ package scanner
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Scanner orchestrates a set of Detectors against a project root.
@@ -25,33 +28,86 @@ func (s *Scanner) Register(d Detector) {
 	s.detectors = append(s.detectors, d)
 }
 
-// Scan runs every registered detector against rootPath and aggregates
-// their findings into a single Result. The path is resolved to an
-// absolute path before any detector runs so error messages are stable.
+// Scan runs every registered detector against rootPath and every nested
+// project directory. Dependency caches and generated directories are skipped.
 func (s *Scanner) Scan(rootPath string) (*Result, error) {
 	absRoot, err := filepath.Abs(rootPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve scan path %q: %w", rootPath, err)
 	}
+	info, err := os.Stat(absRoot)
+	if err != nil {
+		return nil, fmt.Errorf("stat scan path %q: %w", rootPath, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("scan path %q is not a directory", rootPath)
+	}
 
 	result := NewResult(absRoot)
+	detectorSeen := make(map[string]bool)
 
+	err = filepath.WalkDir(absRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !entry.IsDir() {
+			return nil
+		}
+		if path != absRoot && skipScanDirectory(entry.Name()) {
+			return filepath.SkipDir
+		}
+
+		s.scanDirectory(absRoot, path, result, detectorSeen)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("walk scan path %q: %w", rootPath, err)
+	}
+
+	return result, nil
+}
+
+func (s *Scanner) scanDirectory(root, path string, result *Result, detectorSeen map[string]bool) {
 	for _, d := range s.detectors {
-		found, deps, err := d.Detect(absRoot)
-		if err != nil {
+		found, deps, detectErr := d.Detect(path)
+		if detectErr != nil {
 			result.Errors = append(result.Errors,
-				fmt.Sprintf("%s: %s", d.Name(), err.Error()))
+				fmt.Sprintf("%s: %s: %s", d.Name(), relativeScanPath(root, path), detectErr.Error()))
 			continue
 		}
 		if !found {
 			continue
 		}
 
-		result.Detectors = append(result.Detectors, d.Name())
+		if !detectorSeen[d.Name()] {
+			detectorSeen[d.Name()] = true
+			result.Detectors = append(result.Detectors, d.Name())
+		}
 		for _, dep := range deps {
+			if dep.Manifest != "" && !filepath.IsAbs(dep.Manifest) {
+				dep.Manifest = filepath.Join(relativeScanPath(root, path), dep.Manifest)
+			}
 			result.Add(dep)
 		}
 	}
+}
 
-	return result, nil
+func relativeScanPath(root, path string) string {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return path
+	}
+	return rel
+}
+
+func skipScanDirectory(name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return true
+	}
+	switch name {
+	case "bin", "build", "coverage", "dist", "env", "node_modules", "out", "target", "vendor", "venv":
+		return true
+	default:
+		return false
+	}
 }

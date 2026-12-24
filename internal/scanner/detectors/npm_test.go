@@ -188,7 +188,8 @@ func TestExtractLicenseFromArray(t *testing.T) {
 }
 
 func TestExtractLicenseFromSPDXExpression(t *testing.T) {
-	require.Equal(t, "MIT", extractLicenseFromRawMessage([]byte(`"(MIT OR Apache-2.0)"`)))
+	require.Equal(t, "(MIT OR Apache-2.0)", extractLicenseFromRawMessage([]byte(`"(MIT OR Apache-2.0)"`)))
+	require.Equal(t, "MIT AND GPL-3.0", extractLicenseFromRawMessage([]byte(`"MIT AND GPL-3.0"`)))
 }
 
 func TestExtractLicenseHandlesSEELICENSEIndirection(t *testing.T) {

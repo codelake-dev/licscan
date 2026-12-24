@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/codelake-dev/licscan/internal/scanner"
 )
@@ -138,7 +139,7 @@ func composerDepsFromLock(lock composerLock, directNames map[string]bool, resolv
 			Direct:    directNames[pkg.Name],
 		}
 
-		spdx := firstNonEmpty(pkg.License)
+		spdx := composerLicenseExpression(pkg.License)
 		source := manifestComposerLock
 		if spdx == "" && resolver != nil {
 			spdx, source = resolver.Resolve(pkg.Name, pkg.Version)
@@ -149,20 +150,22 @@ func composerDepsFromLock(lock composerLock, directNames map[string]bool, resolv
 			dep.Notes = append(dep.Notes,
 				"license not declared in composer.lock and not found in vendor/")
 		} else {
-			dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+			dep.Licenses = scanner.NewLicenses(spdx, source)
+			dep.LicenseExpression = spdx
 		}
 		deps = append(deps, dep)
 	}
 	return deps
 }
 
-func firstNonEmpty(items []string) string {
-	for _, s := range items {
-		if s != "" {
-			return s
+func composerLicenseExpression(items []string) string {
+	licenses := make([]string, 0, len(items))
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item != "" {
+			licenses = append(licenses, item)
 		}
 	}
-	return ""
+	return strings.Join(licenses, " OR ")
 }
 
 // ── Dependency construction ────────────────────────────────────
@@ -185,7 +188,8 @@ func newComposerDependency(name, version string, direct bool, resolver ComposerR
 		dep.Notes = append(dep.Notes,
 			"license could not be resolved from vendor/ — run `composer install` first")
 	} else {
-		dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+		dep.Licenses = scanner.NewLicenses(spdx, source)
+		dep.LicenseExpression = spdx
 	}
 	return dep
 }
@@ -221,7 +225,7 @@ func (r *VendorResolver) Resolve(name, _ string) (string, string) {
 		}
 		var multi vendorPackageManifest
 		if json.Unmarshal(data, &multi) == nil {
-			if spdx := firstNonEmpty(multi.License); spdx != "" {
+			if spdx := composerLicenseExpression(multi.License); spdx != "" {
 				return spdx, pkgJSON
 			}
 		}

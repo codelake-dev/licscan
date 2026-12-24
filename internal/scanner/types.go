@@ -67,15 +67,16 @@ type License struct {
 
 // Dependency is one third-party package found in a manifest.
 type Dependency struct {
-	Name      string    `json:"name"`
-	Version   string    `json:"version"`
-	Ecosystem string    `json:"ecosystem"` // gomod, npm, composer, pip, gem, cargo, maven
-	Manifest  string    `json:"manifest"`  // path to the manifest file relative to scan root
-	Licenses  []License `json:"licenses"`
-	Direct    bool      `json:"direct"`            // true if listed in the top-level manifest; false for transitive
-	Notes     []string  `json:"notes,omitempty"`   // human-readable hints (e.g. "license file not found in module cache")
-	Verdict   string    `json:"verdict,omitempty"` // populated by the policy engine: "" | "allow" | "warn" | "deny" | "exempt"
-	Reason    string    `json:"reason,omitempty"`  // policy reason — populated for "exempt" with the rationale from allow_exceptions
+	Name              string    `json:"name"`
+	Version           string    `json:"version"`
+	Ecosystem         string    `json:"ecosystem"` // gomod, npm, composer, pip, gem, cargo, maven
+	Manifest          string    `json:"manifest"`  // path to the manifest file relative to scan root
+	Licenses          []License `json:"licenses"`
+	LicenseExpression string    `json:"license_expression,omitempty"`
+	Direct            bool      `json:"direct"`            // true if listed in the top-level manifest; false for transitive
+	Notes             []string  `json:"notes,omitempty"`   // human-readable hints (e.g. "license file not found in module cache")
+	Verdict           string    `json:"verdict,omitempty"` // populated by the policy engine: "" | "allow" | "warn" | "deny" | "exempt"
+	Reason            string    `json:"reason,omitempty"`  // policy reason — populated for "exempt" with the rationale from allow_exceptions
 }
 
 // PrimaryRisk returns the highest risk level across all attached licenses.
@@ -93,6 +94,9 @@ func (d Dependency) PrimaryRisk() RiskLevel {
 // PrimaryLicense returns the SPDX identifier of the highest-risk license,
 // or "Unknown" if none.
 func (d Dependency) PrimaryLicense() string {
+	if d.LicenseExpression != "" {
+		return d.LicenseExpression
+	}
 	if len(d.Licenses) == 0 {
 		return "Unknown"
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,6 +21,8 @@ const (
 	cdnBaseURL  = "https://install.codelake.dev/licscan"
 	downloadURL = "https://github.com/codelake-dev/licscan/releases/download"
 )
+
+var updateHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 func newUpdateCommand() *cobra.Command {
 	var check bool
@@ -85,6 +89,11 @@ func runUpdate(cmd *cobra.Command, checkOnly bool) error {
 	if err != nil {
 		return fmt.Errorf("download %s: %w", url, err)
 	}
+	checksumURL := fmt.Sprintf("%s/%s/checksums.txt", cdnBaseURL, latest.TagName)
+	if err := verifyDownloadedBinary(tmpFile, checksumURL, binaryName); err != nil {
+		os.Remove(tmpFile)
+		return fmt.Errorf("verify %s: %w", binaryName, err)
+	}
 	defer os.Remove(tmpFile)
 
 	execPath, err := os.Executable()
@@ -118,7 +127,7 @@ func fetchLatestRelease() (*ghRelease, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := updateHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
@@ -147,7 +156,7 @@ func buildBinaryName() string {
 }
 
 func downloadBinary(url string) (string, error) {
-	resp, err := http.Get(url) //nolint:gosec // URL is constructed from constants + GitHub release tag
+	resp, err := updateHTTPClient.Get(url) //nolint:gosec // URL is constructed from constants + GitHub release tag
 	if err != nil {
 		return "", err
 	}
@@ -175,6 +184,48 @@ func downloadBinary(url string) (string, error) {
 	}
 
 	return tmp.Name(), nil
+}
+
+func verifyDownloadedBinary(path, checksumURL, binaryName string) error {
+	resp, err := updateHTTPClient.Get(checksumURL) //nolint:gosec // URL is constructed from constants + GitHub release tag
+	if err != nil {
+		return fmt.Errorf("download checksums: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("checksum download returned %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("read checksums: %w", err)
+	}
+
+	expected := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && strings.TrimPrefix(fields[1], "*") == binaryName {
+			expected = fields[0]
+			break
+		}
+	}
+	if expected == "" {
+		return fmt.Errorf("no checksum listed for %s", binaryName)
+	}
+
+	file, err := os.Open(path) //nolint:gosec // path is a temporary file created by downloadBinary
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return err
+	}
+	actual := fmt.Sprintf("%x", hash.Sum(nil))
+	if !strings.EqualFold(actual, expected) {
+		return fmt.Errorf("SHA-256 mismatch: expected %s, got %s", expected, actual)
+	}
+	return nil
 }
 
 func resolveSymlink(path string) string {

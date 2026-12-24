@@ -74,6 +74,50 @@ func TestInitializeResponse(t *testing.T) {
 	assert.True(t, initResult.Capabilities.InlayHintProvider)
 }
 
+func TestDidChangeUpdatesStoredDocument(t *testing.T) {
+	s := &Server{
+		transport:            newTransport(nil, io.Discard),
+		log:                  io.Discard,
+		docs:                 make(map[string]string),
+		publishedDiagnostics: make(map[string]bool),
+	}
+	message := jsonRPCMessage{
+		JSONRPC: "2.0",
+		Method:  "textDocument/didChange",
+		Params: didChangeParams{
+			TextDocument: textDocumentIdentifier{URI: "file:///tmp/go.mod"},
+			ContentChanges: []struct {
+				Text string `json:"text"`
+			}{{Text: "module example.com/changed"}},
+		},
+	}
+	raw, err := json.Marshal(message)
+	require.NoError(t, err)
+	require.NoError(t, s.handleDidChange(raw))
+	require.Equal(t, "module example.com/changed", s.docs["file:///tmp/go.mod"])
+}
+
+func TestPublishDiagnosticsClearsRemovedFindings(t *testing.T) {
+	var output bytes.Buffer
+	s := &Server{
+		transport:            newTransport(nil, &output),
+		publishedDiagnostics: make(map[string]bool),
+	}
+	uri := "file:///tmp/go.mod"
+	require.NoError(t, s.publishDiagnostics(map[string][]diagnostic{
+		uri: {{Message: "old finding"}},
+	}))
+	output.Reset()
+	require.NoError(t, s.publishDiagnostics(map[string][]diagnostic{}))
+
+	responses := decodeResponses(t, output.String())
+	require.Len(t, responses, 1)
+	params := responses[0].Params.(map[string]interface{})
+	require.Equal(t, uri, params["uri"])
+	require.Empty(t, params["diagnostics"])
+	require.Empty(t, s.publishedDiagnostics)
+}
+
 func TestVerdictToSeverity(t *testing.T) {
 	tests := []struct {
 		verdict  string

@@ -78,7 +78,8 @@ func (g *Gem) Detect(rootPath string) (bool, []scanner.Dependency, error) {
 			dep.Notes = append(dep.Notes,
 				"license not found in vendor/bundle or \\$GEM_HOME — run `bundle install` first")
 		} else {
-			dep.Licenses = []scanner.License{scanner.NewLicense(spdx, source)}
+			dep.Licenses = scanner.NewLicenses(spdx, source)
+			dep.LicenseExpression = spdx
 		}
 		deps = append(deps, dep)
 	}
@@ -215,7 +216,10 @@ func (r *BundlerOrGemHomeResolver) candidateGemDirs() []string {
 	return dirs
 }
 
-var gemspecLicenseRegex = regexp.MustCompile(`(?m)^\s*(?:s|spec)\.licenses?\s*=\s*(.+?)$`)
+var (
+	gemspecLicenseRegex  = regexp.MustCompile(`(?m)^\s*(?:s|spec)\.licenses?\s*=\s*(.+?)$`)
+	quotedSubstringRegex = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
+)
 
 // inspectGemDir reads <gemDir>/<name>.gemspec (regex-extracted), then
 // falls back to LICENSE-file scan in the gem directory.
@@ -257,9 +261,21 @@ func extractLicenseFromGemspec(data []byte) string {
 	raw = strings.TrimPrefix(raw, "[")
 	raw = strings.TrimSuffix(raw, "]")
 
-	// Take first quoted string.
-	first := firstQuotedSubstring(raw)
-	return first
+	licenses := quotedSubstrings(raw)
+	return strings.Join(licenses, " OR ")
+}
+
+func quotedSubstrings(s string) []string {
+	matches := quotedSubstringRegex.FindAllStringSubmatch(s, -1)
+	values := make([]string, 0, len(matches))
+	for _, match := range matches {
+		if match[1] != "" {
+			values = append(values, match[1])
+		} else {
+			values = append(values, match[2])
+		}
+	}
+	return values
 }
 
 // firstQuotedSubstring returns the contents of the first "..." or '...'

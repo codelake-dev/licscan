@@ -23,6 +23,7 @@ var defaultDetectors = []scanner.Detector{
 	&detectors.Cargo{},
 	&detectors.Gem{},
 	&detectors.Pip{},
+	&detectors.Maven{},
 }
 
 // manifestFiles are the filenames the LSP watches for scan triggers.
@@ -42,18 +43,20 @@ type Server struct {
 	log       io.Writer
 	rootPath  string
 
-	mu       sync.Mutex
-	docs     map[string]string // uri → content
-	lastScan *scanner.Result
+	mu                   sync.Mutex
+	docs                 map[string]string // uri → content
+	lastScan             *scanner.Result
+	publishedDiagnostics map[string]bool
 }
 
 // Run starts the LSP server on the given reader/writer (typically stdin/stdout).
 // The log writer receives debug messages (typically stderr).
 func Run(r io.Reader, w io.Writer, log io.Writer) error {
 	s := &Server{
-		transport: newTransport(r, w),
-		log:       log,
-		docs:      make(map[string]string),
+		transport:            newTransport(r, w),
+		log:                  log,
+		docs:                 make(map[string]string),
+		publishedDiagnostics: make(map[string]bool),
 	}
 	return s.loop()
 }
@@ -96,6 +99,8 @@ func (s *Server) handle(msg jsonRPCMessage, raw json.RawMessage) error {
 		os.Exit(0)
 	case "textDocument/didOpen":
 		return s.handleDidOpen(raw)
+	case "textDocument/didChange":
+		return s.handleDidChange(raw)
 	case "textDocument/didSave":
 		return s.handleDidSave(raw)
 	case "textDocument/didClose":
@@ -153,6 +158,27 @@ func (s *Server) handleDidOpen(raw json.RawMessage) error {
 	s.docs[uri] = full.Params.TextDocument.Text
 	s.mu.Unlock()
 
+	if isManifestURI(uri) {
+		return s.scanAndPublish()
+	}
+	return nil
+}
+
+func (s *Server) handleDidChange(raw json.RawMessage) error {
+	var full struct {
+		Params didChangeParams `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &full); err != nil {
+		return err
+	}
+	if len(full.Params.ContentChanges) == 0 {
+		return nil
+	}
+
+	uri := full.Params.TextDocument.URI
+	s.mu.Lock()
+	s.docs[uri] = full.Params.ContentChanges[len(full.Params.ContentChanges)-1].Text
+	s.mu.Unlock()
 	if isManifestURI(uri) {
 		return s.scanAndPublish()
 	}
@@ -248,7 +274,21 @@ func (s *Server) scanAndPublish() error {
 	s.logf("scanned: %d deps, %d detectors", len(result.Dependencies), len(result.Detectors))
 
 	diagnosticsByURI := buildDiagnostics(root, result)
+	return s.publishDiagnostics(diagnosticsByURI)
+}
 
+func (s *Server) publishDiagnostics(diagnosticsByURI map[string][]diagnostic) error {
+	for uri := range s.publishedDiagnostics {
+		if _, ok := diagnosticsByURI[uri]; ok {
+			continue
+		}
+		if err := s.notify("textDocument/publishDiagnostics", publishDiagnosticsParams{
+			URI:         uri,
+			Diagnostics: []diagnostic{},
+		}); err != nil {
+			return err
+		}
+	}
 	for uri, diags := range diagnosticsByURI {
 		if err := s.notify("textDocument/publishDiagnostics", publishDiagnosticsParams{
 			URI:         uri,
@@ -258,6 +298,10 @@ func (s *Server) scanAndPublish() error {
 		}
 	}
 
+	s.publishedDiagnostics = make(map[string]bool, len(diagnosticsByURI))
+	for uri := range diagnosticsByURI {
+		s.publishedDiagnostics[uri] = true
+	}
 	return nil
 }
 

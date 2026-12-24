@@ -5,6 +5,29 @@ All notable changes to `licscan` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.18.0] — 2026-12-24
+
+### Added
+
+- **Recursive project scanning** — `licscan scan` now discovers supported manifests in nested project directories, stores their paths relative to the scan root, and skips dependency caches, VCS metadata and generated build directories.
+- **SPDX expression evaluation** — `AND`, `OR`, parentheses and `WITH` exceptions are now evaluated across npm, Composer, Cargo, Python and Ruby dependencies. `AND` requires every term to satisfy the policy, while `OR` accepts an allowed alternative. JSON output retains the original expression in `license_expression`.
+- **SHA-256 verification for every binary download** — the shell installer, `licscan update`, VS Code, JetBrains and Neovim now verify downloaded binaries against the release `checksums.txt` before installation.
+- **VS Code lint configuration** — ESLint, TypeScript-ESLint and the required configuration are now included in the extension repository.
+- **Regression coverage** — added tests for SPDX expressions, recursive and Maven scans, checksum verification, LSP synchronisation and CRA generation during CI violations.
+
+### Fixed
+
+- **Maven detection** — the existing Maven detector is now registered in both CLI scans and the LSP server.
+- **Policy false negatives** — expressions such as `MIT AND GPL-3.0` are no longer truncated to `MIT`; denied terms now correctly fail `--ci`.
+- **Editor process execution** — VS Code and Neovim now invoke the CLI with argument lists instead of shell-interpolated command strings, preventing command execution through crafted workspace paths.
+- **LSP document synchronisation** — `textDocument/didChange` updates cached document contents, and diagnostics are explicitly cleared from files whose findings have disappeared.
+- **CRA evidence in CI** — `--ci --cra` now writes the requested JSON and PDF evidence before returning a policy-violation exit code.
+- **Download reliability** — the self-updater now applies HTTP timeouts, and editor downloads use temporary files so unverified payloads cannot replace an existing binary.
+
+### Changed
+
+- **Documentation and website** — supported manifest lists now match the implemented detectors, and the feature list reflects the shipped website, LSP server, editor integrations and verified downloads.
+
 ## [v0.17.0] — 2026-05-26
 
 ### Fixed

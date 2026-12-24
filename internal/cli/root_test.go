@@ -180,6 +180,33 @@ func TestScanErrorsOnMalformedPolicy(t *testing.T) {
 	require.Contains(t, err.Error(), "policy")
 }
 
+func TestScanSPDXAndExpressionIsDenied(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"dependencies":{"demo":"1.0.0"}}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte(`{
+		"lockfileVersion":3,
+		"packages":{"node_modules/demo":{"version":"1.0.0","license":"MIT AND GPL-3.0"}}
+	}`), 0o644))
+
+	_, _, err := runCmd(t, "scan", dir, "--ci")
+	require.ErrorContains(t, err, "policy violation")
+}
+
+func TestScanFindsNestedMavenProject(t *testing.T) {
+	dir := t.TempDir()
+	nested := filepath.Join(dir, "services", "java")
+	require.NoError(t, os.MkdirAll(nested, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(nested, "pom.xml"), []byte(`<project>
+		<dependencies><dependency><groupId>org.example</groupId><artifactId>demo</artifactId><version>1.0.0</version></dependency></dependencies>
+	</project>`), 0o644))
+
+	stdout, _, err := runCmd(t, "scan", dir, "--format", "json")
+	require.NoError(t, err)
+	require.Contains(t, stdout.String(), `"maven"`)
+	require.Contains(t, stdout.String(), "pom.xml")
+	require.Contains(t, stdout.String(), "org.example:demo")
+}
+
 func TestScanCRAFlagWritesEvidencePair(t *testing.T) {
 	dir := writeProject(t)
 	outDir := filepath.Join(dir, "cra-out")
@@ -200,6 +227,21 @@ func TestScanCRAFlagWritesEvidencePair(t *testing.T) {
 	// so the warning note must surface on stderr.
 	require.Contains(t, stderr.String(), "manufacturer",
 		"--cra without manufacturer must emit a stderr warning")
+}
+
+func TestScanCICRAWritesEvidenceBeforePolicyViolation(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"dependencies":{"demo":"1.0.0"}}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte(`{
+		"lockfileVersion":3,
+		"packages":{"node_modules/demo":{"version":"1.0.0","license":"GPL-3.0"}}
+	}`), 0o644))
+	outDir := filepath.Join(dir, "cra-out")
+
+	_, _, err := runCmd(t, "scan", dir, "--ci", "--cra", "--output", outDir)
+	require.ErrorContains(t, err, "policy violation")
+	require.FileExists(t, filepath.Join(outDir, "cra-sbom.cdx.json"))
+	require.FileExists(t, filepath.Join(outDir, "cra-evidence.pdf"))
 }
 
 func TestScanCRAFlagHonorsManufacturerInLicscanYml(t *testing.T) {

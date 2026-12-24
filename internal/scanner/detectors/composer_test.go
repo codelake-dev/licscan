@@ -210,7 +210,7 @@ func TestVendorResolverReadsLicenseFromComposerJSONArrayForm(t *testing.T) {
 
 	r := &VendorResolver{VendorDir: vendor}
 	spdx, _ := r.Resolve("vendor/multilicense", "")
-	require.Equal(t, "MIT", spdx, "array form: first license wins")
+	require.Equal(t, "MIT OR Apache-2.0", spdx, "array form preserves every alternative")
 }
 
 func TestVendorResolverFallsBackToLicenseFile(t *testing.T) {
@@ -254,8 +254,8 @@ func (r *VendorResolver) resolveSpdx(name string) string {
 
 // ── helpers ────────────────────────────────────────────────────
 
-func TestFirstNonEmptyReturnsFirstNonZeroString(t *testing.T) {
-	require.Equal(t, "MIT", firstNonEmpty([]string{"", "MIT", "Apache-2.0"}))
-	require.Equal(t, "", firstNonEmpty([]string{"", ""}))
-	require.Equal(t, "", firstNonEmpty(nil))
+func TestComposerLicenseExpressionTreatsListAsAlternatives(t *testing.T) {
+	require.Equal(t, "MIT OR Apache-2.0", composerLicenseExpression([]string{"", "MIT", "Apache-2.0"}))
+	require.Equal(t, "", composerLicenseExpression([]string{"", ""}))
+	require.Equal(t, "", composerLicenseExpression(nil))
 }
