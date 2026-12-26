@@ -5,6 +5,16 @@ All notable changes to `licscan` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.19.0] — 2026-12-26
+
+### Added
+
+- **`licscan diff`** — compare the working tree with any git revision or two-/three-dot range. Added, removed and changed dependencies are reported with version, license and policy-verdict transitions in compact table, JSON or PR-ready Markdown output.
+- **New-violation CI mode** — `licscan diff ... --ci` fails only when a comparison introduces a new deny or incompatible finding; violations already present in the base revision do not block unrelated changes.
+- **Project baselines** — `licscan baseline create` records current violations in `.licscan-baseline.json`, and `scan --baseline` / `diff --baseline` suppress exact matches while continuing to reject new packages, versions and licenses.
+- **Baseline governance** — entries carry ecosystem, package, version, license, manifest and reason metadata, support `YYYY-MM-DD` expiration dates, and produce diagnostics for expired and stale entries. Baseline-suppressed findings retain their original verdict in JSON output.
+- **Regression coverage** — added unit and real-git integration tests for dependency changes, license transitions, new-violation detection, baseline creation, expiration, stale entries and Markdown output.
+
 ## [v0.18.0] — 2026-12-24
 
 ### Added

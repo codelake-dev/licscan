@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/codelake-dev/licscan/internal/scanner"
+	"github.com/codelake-dev/licscan/internal/scanner/baseline"
 	"github.com/codelake-dev/licscan/internal/scanner/detectors"
 	"github.com/codelake-dev/licscan/internal/scanner/format"
 	"github.com/codelake-dev/licscan/internal/scanner/policy"
@@ -16,17 +18,24 @@ import (
 
 // supportedFormats is the closed set of --format values. Kept here so the
 // list lives next to the flag declaration and tests can import it.
-var supportedFormats = []string{"table", "json", "html", "cyclonedx", "spdx", "markdown", "sarif", "junit"}
+const (
+	formatTable    = "table"
+	formatJSON     = "json"
+	formatMarkdown = "markdown"
+)
+
+var supportedFormats = []string{formatTable, formatJSON, "html", "cyclonedx", "spdx", formatMarkdown, "sarif", "junit"}
 
 type scanOptions struct {
-	format string
-	ci     bool
-	cra    bool
-	output string
+	format   string
+	ci       bool
+	cra      bool
+	output   string
+	baseline string
 }
 
 func newScanCommand() *cobra.Command {
-	opts := &scanOptions{format: "table"}
+	opts := &scanOptions{format: formatTable}
 
 	cmd := &cobra.Command{
 		Use:   "scan [path]",
@@ -54,7 +63,7 @@ Output formats:
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.format, "format", "f", "table",
+	cmd.Flags().StringVarP(&opts.format, "format", "f", formatTable,
 		fmt.Sprintf("output format (%v)", supportedFormats))
 	cmd.Flags().BoolVar(&opts.ci, "ci",
 		false, "CI mode — exit 1 on policy violation")
@@ -62,6 +71,8 @@ Output formats:
 		"cra", false, "emit EU CRA-compliant SBOM (PDF + JSON) into --output")
 	cmd.Flags().StringVar(&opts.output, "output",
 		"./licscan-cra-evidence", "output directory for --cra artefacts")
+	cmd.Flags().StringVar(&opts.baseline, "baseline", "",
+		"accept existing violations listed in this baseline file")
 
 	return cmd
 }
@@ -83,24 +94,16 @@ func runScan(cmd *cobra.Command, path string, opts *scanOptions) error {
 		return fmt.Errorf("unsupported format %q (allowed: %v)", opts.format, supportedFormats)
 	}
 
-	absPath, err := filepath.Abs(path)
+	result, pol, err := scanProject(path)
 	if err != nil {
-		return fmt.Errorf("resolve path %q: %w", path, err)
+		return err
 	}
 
-	result, err := scanner.New(defaultDetectors...).Scan(absPath)
-	if err != nil {
-		return fmt.Errorf("scan: %w", err)
+	if opts.baseline != "" {
+		if err := applyBaseline(cmd, result, opts.baseline); err != nil {
+			return err
+		}
 	}
-
-	pol, err := policy.Load(absPath)
-	if err != nil {
-		return fmt.Errorf("policy: %w", err)
-	}
-	pol.Apply(result)
-
-	projectLicense := policy.DetectProjectLicense(absPath, pol)
-	policy.CheckCompatibility(result, projectLicense)
 
 	if err := renderResult(cmd.OutOrStdout(), opts.format, result); err != nil {
 		return fmt.Errorf("render %s: %w", opts.format, err)
@@ -122,6 +125,40 @@ func runScan(cmd *cobra.Command, path string, opts *scanOptions) error {
 		return fmt.Errorf("policy violation: %d dependency/ies denied or incompatible", total)
 	}
 
+	return nil
+}
+
+func scanProject(path string) (*scanner.Result, *policy.Policy, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve path %q: %w", path, err)
+	}
+	result, err := scanner.New(defaultDetectors...).Scan(absPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("scan: %w", err)
+	}
+	pol, err := policy.Load(absPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("policy: %w", err)
+	}
+	pol.Apply(result)
+	projectLicense := policy.DetectProjectLicense(absPath, pol)
+	policy.CheckCompatibility(result, projectLicense)
+	return result, pol, nil
+}
+
+func applyBaseline(cmd *cobra.Command, result *scanner.Result, path string) error {
+	doc, err := baseline.Load(path)
+	if err != nil {
+		return fmt.Errorf("baseline: %w", err)
+	}
+	report := baseline.Apply(result, doc, time.Now())
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Baseline: %d existing violation(s) suppressed, %d expired, %d stale\n",
+		report.Applied, report.Expired, len(report.Stale))
+	for _, entry := range report.Stale {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  stale: %s:%s@%s (%s)\n",
+			entry.Ecosystem, entry.Package, entry.Version, entry.License)
+	}
 	return nil
 }
 

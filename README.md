@@ -119,6 +119,13 @@ licscan scan . --format junit > report.xml
 # Run in CI — exit 1 on policy violation
 licscan scan . --ci
 
+# Show dependency, version and license changes since the previous commit
+licscan diff HEAD~1
+
+# Accept existing findings while blocking new ones
+licscan baseline create
+licscan scan . --ci --baseline .licscan-baseline.json
+
 # Generate an EU CRA-compliant SBOM
 licscan scan . --cra
 
@@ -143,6 +150,45 @@ Scan a directory tree for dependency licenses.
 | `--ci` | `false` | CI mode — non-zero exit code on policy violation or license incompatibility |
 | `--cra` | `false` | Emit EU CRA-compliant SBOM (PDF + JSON) |
 | `--output` | `./licscan-cra-evidence` | Output directory for `--cra` artefacts |
+| `--baseline` | none | Accept matching existing violations from a baseline JSON file |
+
+### `licscan diff [base] [path]`
+
+Compare the working tree with a git revision and report only added, removed and changed dependencies. Version, license and policy-verdict changes are shown side by side. Two-dot and three-dot ranges such as `origin/main...HEAD` are supported.
+
+```bash
+licscan diff HEAD~1
+licscan diff origin/main...HEAD --format markdown
+licscan diff origin/main...HEAD --ci
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--base` | `HEAD~1` | Git revision or range when not passed as the first argument |
+| `--format`, `-f` | `table` | Output format: `table`, `json`, `markdown` |
+| `--ci` | `false` | Exit 1 only when the comparison introduces a new deny/incompatible finding |
+| `--baseline` | none | Apply a baseline before evaluating new violations |
+
+The base revision is read through `git archive`; uncommitted working-tree changes are included on the current side. In `--ci` mode, findings that were already denied in the base revision do not fail the build.
+
+### `licscan baseline create [path]`
+
+Create a versioned JSON baseline from the current deny and incompatible findings. A later `scan --ci --baseline` accepts exact matches while new packages, versions and licenses still fail CI.
+
+```bash
+licscan baseline create
+licscan baseline create --reason "Accepted during initial adoption" --expires 2027-06-30
+licscan scan . --ci --baseline .licscan-baseline.json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--output`, `-o` | `<path>/.licscan-baseline.json` | Baseline file path |
+| `--reason` | Adoption message | Reason stored on every entry |
+| `--expires` | none | Expiration date in `YYYY-MM-DD` format |
+| `--force` | `false` | Overwrite an existing baseline |
+
+Entries match ecosystem, package, version, license and manifest. Scans report expired entries and entries that no longer match a current finding. Expired entries never suppress a violation.
 
 ### `licscan init [path]`
 
@@ -225,6 +271,15 @@ If no `.licscan.yml` is present, a built-in default policy applies: denies GPL /
 ---
 
 ## CI integration
+
+For pull requests, a Markdown diff keeps the review focused on changes:
+
+```bash
+licscan diff origin/main...HEAD --ci --format markdown > licscan-diff.md
+gh pr comment "$PR_NUMBER" --body-file licscan-diff.md
+```
+
+Existing projects can record current findings with `licscan baseline create` and enforce only new violations with `scan --ci --baseline` or `diff --ci --baseline`.
 
 ### GitHub Actions
 

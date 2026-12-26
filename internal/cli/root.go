@@ -39,6 +39,8 @@ func NewRootCommand() *cobra.Command {
 
 	root.AddCommand(
 		newScanCommand(),
+		newDiffCommand(),
+		newBaselineCommand(),
 		newNoticeCommand(),
 		newInitCommand(),
 		newUpdateCommand(),
